@@ -45,6 +45,19 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.chandaktext.chandaktextMob</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>chandaktext</string>
+			</array>
+		</dict>
+	</array>
 	<!--
 	  Local dev only (docs/09 deployment checklist requires TLS in
 	  production): the iOS Simulator reaches the host machine's backend

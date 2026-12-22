@@ -51,6 +51,7 @@ class ProjectCanvas extends StatefulWidget {
     required this.projectId,
     required this.excerpts,
     required this.notes,
+    this.initialCardId,
     this.onTagsChanged,
     this.onNavigateToExcerpt,
   });
@@ -58,6 +59,7 @@ class ProjectCanvas extends StatefulWidget {
   final String projectId;
   final List<Excerpt> excerpts;
   final List<ResearchNote> notes;
+  final String? initialCardId;
 
   /// LiquidText 2-Way Navigation: tapping "View in Doc" jumps straight to the source page
   final ValueChanged<Excerpt>? onNavigateToExcerpt;
@@ -85,18 +87,24 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
   bool _loading = true;
   final Map<String, Offset> _positions = {};
   String? _linkSourceItemId;
+  String? _highlightedCardId;
   Timer? _saveTimer;
   final GlobalKey _stackKey = GlobalKey();
+  final ScrollController _vScrollController = ScrollController();
+  final ScrollController _hScrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
+    _highlightedCardId = widget.initialCardId;
     _load();
   }
 
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _vScrollController.dispose();
+    _hScrollController.dispose();
     super.dispose();
   }
 
@@ -124,6 +132,29 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
         ..addEntries(items.map((i) => MapEntry(i.id, Offset(i.x, i.y))));
       _loading = false;
     });
+
+    if (_highlightedCardId != null) {
+      final targetPos = _positions[_highlightedCardId];
+      if (targetPos != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_hScrollController.hasClients) {
+            _hScrollController.animateTo(
+              (targetPos.dx - 40).clamp(0.0, _hScrollController.position.maxScrollExtent),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOut,
+            );
+          }
+          if (_vScrollController.hasClients) {
+            _vScrollController.animateTo(
+              (targetPos.dy - 80).clamp(0.0, _vScrollController.position.maxScrollExtent),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOut,
+            );
+          }
+        });
+      }
+    }
   }
 
   void _selectWorkspace(String workspaceId) {
@@ -266,7 +297,7 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.between,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Row(
                         children: [
@@ -707,8 +738,10 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
             child: RefreshIndicator(
               onRefresh: _load,
               child: SingleChildScrollView(
+                controller: _vScrollController,
                 scrollDirection: Axis.vertical,
                 child: SingleChildScrollView(
+                  controller: _hScrollController,
                   scrollDirection: Axis.horizontal,
                   child: SizedBox(
                     width: canvasWidth,
@@ -720,7 +753,7 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
                           size: const Size(canvasWidth, canvasHeight),
                           painter: _LinkPainter(links: _links, cards: cards, positions: _positions),
                         ),
-                        for (final card in cards) _buildCard(card),
+                        for (final card in cards) _buildCard(card, cards),
                       ],
                     ),
                   ),
@@ -732,9 +765,163 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
     );
   }
 
-  Widget _buildCard(_CanvasCard card) {
+  Map<String, List<String>> _computeStackGroups(List<_CanvasCard> cards) {
+    final adj = <String, Set<String>>{};
+    for (final link in _links) {
+      if (link.label != 'stacked') continue;
+      final s = _findFirst(cards, (c) => c.kind == link.sourceType && c.targetId == link.sourceId);
+      final t = _findFirst(cards, (c) => c.kind == link.targetType && c.targetId == link.targetId);
+      if (s == null || t == null) continue;
+      adj.putIfAbsent(s.item.id, () => {}).add(t.item.id);
+      adj.putIfAbsent(t.item.id, () => {}).add(s.item.id);
+    }
+
+    final visited = <String>{};
+    final groups = <String, List<String>>{};
+    for (final card in cards) {
+      final id = card.item.id;
+      if (visited.contains(id) || !adj.containsKey(id)) continue;
+      final queue = [id];
+      final component = <String>[];
+      visited.add(id);
+      while (queue.isNotEmpty) {
+        final curr = queue.removeAt(0);
+        component.add(curr);
+        for (final nb in adj[curr] ?? const <String>{}) {
+          if (visited.add(nb)) queue.add(nb);
+        }
+      }
+      if (component.length > 1) {
+        for (final memberId in component) {
+          groups[memberId] = component;
+        }
+      }
+    }
+    return groups;
+  }
+
+  Future<void> _showStackInspector(
+    _CanvasCard headCard,
+    List<String> memberIds,
+    List<_CanvasCard> allCards,
+  ) async {
+    final members = memberIds
+        .map((id) => _findFirst(allCards, (c) => c.item.id == id))
+        .whereType<_CanvasCard>()
+        .toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '📚 Card Stack (${members.length} items)',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white70),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.55),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: members.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final m = members[idx];
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  m.title,
+                                  style: TextStyle(
+                                    color: m.kind == 'excerpt' ? Colors.amber : Colors.cyanAccent,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              if (m.kind == 'excerpt' && widget.onNavigateToExcerpt != null)
+                                TextButton(
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    final exc = _findFirst(widget.excerpts, (e) => e.id == m.targetId);
+                                    if (exc != null) widget.onNavigateToExcerpt!(exc);
+                                  },
+                                  child: const Text('📄 Doc ➜', style: TextStyle(fontSize: 11)),
+                                ),
+                              TextButton(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  final stackLinks = _links.where(
+                                    (l) =>
+                                        l.label == 'stacked' &&
+                                        ((l.sourceType == m.kind && l.sourceId == m.targetId) ||
+                                            (l.targetType == m.kind && l.targetId == m.targetId)),
+                                  );
+                                  for (final sl in stackLinks) {
+                                    await ProjectApi.deleteLink(sl.id);
+                                  }
+                                  final currPos = _positions[m.item.id] ?? Offset(m.item.x, m.item.y);
+                                  final unstackedPos = currPos + const Offset(180, 30);
+                                  _positions[m.item.id] = unstackedPos;
+                                  _scheduleSave(m.item.id, unstackedPos);
+                                  if (mounted) _load();
+                                },
+                                child: const Text('⤢ Unstack', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(m.body, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCard(_CanvasCard card, List<_CanvasCard> allCards) {
     final pos = _positions[card.item.id] ?? Offset(card.item.x, card.item.y);
     final isLinkSource = _linkSourceItemId == card.item.id;
+    final isHighlighted = _highlightedCardId == card.item.id;
+    final stackGroups = _computeStackGroups(allCards);
+    final stackMembers = stackGroups[card.item.id];
+    final stackCount = stackMembers != null && stackMembers.first == card.item.id ? stackMembers.length : 0;
 
     return Positioned(
       left: pos.dx,
@@ -746,23 +933,80 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
           color: Colors.transparent,
           child: SizedBox(
             width: card.item.width,
-            child: _cardContent(card, isLinkSource: false, dragging: true, showActions: false),
+            child: _cardContent(
+              card,
+              isLinkSource: false,
+              isHighlighted: false,
+              stackCount: stackCount,
+              dragging: true,
+              showActions: false,
+            ),
           ),
         ),
         childWhenDragging: Opacity(
           opacity: 0.3,
-          child: _cardContent(card, isLinkSource: isLinkSource, dragging: false, showActions: false),
+          child: _cardContent(
+            card,
+            isLinkSource: isLinkSource,
+            isHighlighted: isHighlighted,
+            stackCount: stackCount,
+            dragging: false,
+            showActions: false,
+          ),
         ),
-        onDragEnd: (details) {
+        onDragEnd: (details) async {
           final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
           if (stackBox == null) return;
-          final local = stackBox.globalToLocal(details.offset);
+          var local = stackBox.globalToLocal(details.offset);
+
+          // Magnetic stacking proximity check (65px)
+          _CanvasCard? stackTarget;
+          for (final other in allCards) {
+            if (other.item.id == card.item.id) continue;
+            final otherPos = _positions[other.item.id] ?? Offset(other.item.x, other.item.y);
+            if ((local - otherPos).distance < 65) {
+              stackTarget = other;
+              break;
+            }
+          }
+
+          if (stackTarget != null) {
+            final targetPos = _positions[stackTarget.item.id] ?? Offset(stackTarget.item.x, stackTarget.item.y);
+            local = targetPos + const Offset(14, 14);
+            setState(() => _positions[card.item.id] = local);
+            _scheduleSave(card.item.id, local);
+            await ProjectApi.createLink(
+              widget.projectId,
+              sourceType: card.kind,
+              sourceId: card.targetId,
+              targetType: stackTarget.kind,
+              targetId: stackTarget.targetId,
+              label: 'stacked',
+            );
+            if (mounted) _load();
+            return;
+          }
+
           setState(() => _positions[card.item.id] = local);
           _scheduleSave(card.item.id, local);
         },
         child: GestureDetector(
-          onTap: () => _handleCardTap(card),
-          child: _cardContent(card, isLinkSource: isLinkSource, dragging: false, showActions: true),
+          onTap: () {
+            if (_highlightedCardId == card.item.id) {
+              setState(() => _highlightedCardId = null);
+            }
+            _handleCardTap(card);
+          },
+          child: _cardContent(
+            card,
+            isLinkSource: isLinkSource,
+            isHighlighted: isHighlighted,
+            stackCount: stackCount,
+            stackMembers: stackMembers,
+            allCards: allCards,
+            dragging: false,
+            showActions: true,
+          ),
         ),
       ),
     );
@@ -771,6 +1015,10 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
   Widget _cardContent(
     _CanvasCard card, {
     required bool isLinkSource,
+    required bool isHighlighted,
+    required int stackCount,
+    List<String>? stackMembers,
+    List<_CanvasCard>? allCards,
     required bool dragging,
     required bool showActions,
   }) {
@@ -779,11 +1027,25 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
       constraints: BoxConstraints(minHeight: card.item.height),
       decoration: BoxDecoration(
         color: const Color(0xFF0F172A),
-        border: Border.all(color: isLinkSource ? Colors.cyan : Colors.grey.shade700),
+        border: Border.all(
+          color: isHighlighted
+              ? Colors.amberAccent
+              : isLinkSource
+                  ? Colors.cyan
+                  : Colors.grey.shade700,
+          width: isHighlighted ? 2.5 : 1.0,
+        ),
         borderRadius: BorderRadius.circular(8),
         boxShadow: dragging
             ? [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 12)]
-            : const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+            : isHighlighted
+                ? [BoxShadow(color: Colors.amberAccent.withValues(alpha: 0.45), blurRadius: 14, spreadRadius: 1)]
+                : stackCount > 1
+                    ? const [
+                        BoxShadow(color: Colors.black45, offset: Offset(4, 4), blurRadius: 2),
+                        BoxShadow(color: Colors.black26, offset: Offset(8, 8), blurRadius: 4),
+                      ]
+                    : const [BoxShadow(color: Colors.black38, blurRadius: 4)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -851,6 +1113,24 @@ class _ProjectCanvasState extends State<ProjectCanvas> {
             ],
           ),
           const SizedBox(height: 4),
+          if (stackCount > 1 && stackMembers != null && allCards != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: GestureDetector(
+                onTap: () => _showStackInspector(card, stackMembers, allCards),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.indigo.shade700,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '📚 Stack ($stackCount items)',
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
           Text(
             card.body,
             maxLines: 4,

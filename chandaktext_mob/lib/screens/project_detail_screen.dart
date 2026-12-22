@@ -12,9 +12,16 @@ import '../widgets/citation_editor.dart';
 import '../widgets/share_manager.dart';
 
 class ProjectDetailScreen extends StatefulWidget {
-  const ProjectDetailScreen({super.key, required this.project});
+  const ProjectDetailScreen({
+    super.key,
+    required this.project,
+    this.initialTabIndex = 0,
+    this.initialCardId,
+  });
 
   final Project project;
+  final int initialTabIndex;
+  final String? initialCardId;
 
   @override
   State<ProjectDetailScreen> createState() => _ProjectDetailScreenState();
@@ -56,7 +63,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 4),
+    );
     _reload();
   }
 
@@ -376,7 +387,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                             statusMsg = 'Generating $format synthesis...';
                           });
                           try {
-                            final job = await ProjectApi.startExport(widget.project.id, format: format);
+                            await ProjectApi.startExport(widget.project.id, format: format);
                             setDialogState(() {
                               statusMsg = 'Export queued successfully!';
                             });
@@ -460,9 +471,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                         projectId: widget.project.id,
                         excerpts: _excerpts,
                         notes: _notes,
+                        initialCardId: widget.initialCardId,
                         onTagsChanged: _reload,
                         onNavigateToExcerpt: (excerpt) {
-                          final doc = _findFirst(_documents, (d) => d.id == excerpt.documentId);
+                          final doc = _documents.where((d) => d.id == excerpt.documentId).firstOrNull;
                           if (doc != null) {
                             Navigator.of(context).push(
                               MaterialPageRoute(

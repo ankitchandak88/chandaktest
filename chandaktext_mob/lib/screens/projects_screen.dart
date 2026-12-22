@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/project_api.dart';
+import '../main.dart';
 import '../models/models.dart';
 import '../providers/auth_provider.dart';
 import 'project_detail_screen.dart';
 
 class ProjectsScreen extends StatefulWidget {
-  const ProjectsScreen({super.key});
+  const ProjectsScreen({super.key, this.deepLinkNotifier});
+
+  final ValueNotifier<DeepLinkTarget?>? deepLinkNotifier;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -25,6 +28,51 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   void initState() {
     super.initState();
     _load();
+    widget.deepLinkNotifier?.addListener(_onDeepLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onDeepLink());
+  }
+
+  @override
+  void dispose() {
+    widget.deepLinkNotifier?.removeListener(_onDeepLink);
+    super.dispose();
+  }
+
+  Future<void> _onDeepLink() async {
+    final target = widget.deepLinkNotifier?.value;
+    if (target == null || !mounted) return;
+    widget.deepLinkNotifier!.value = null;
+
+    Project? project;
+    for (final p in _projects) {
+      if (p.id == target.projectId) {
+        project = p;
+        break;
+      }
+    }
+    if (project == null) {
+      try {
+        project = await ProjectApi.getProject(target.projectId);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open linked project.')),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProjectDetailScreen(
+          project: project!,
+          initialTabIndex: 3,
+          initialCardId: target.cardId,
+        ),
+      ),
+    );
+    if (mounted) _load();
   }
 
   Future<void> _load() async {

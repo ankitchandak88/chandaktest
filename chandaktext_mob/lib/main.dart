@@ -1,8 +1,16 @@
+import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
 import 'screens/login_screen.dart';
 import 'screens/projects_screen.dart';
+
+class DeepLinkTarget {
+  final String projectId;
+  final String? cardId;
+  const DeepLinkTarget({required this.projectId, this.cardId});
+}
 
 void main() {
   runApp(const ChandakTextApp());
@@ -17,12 +25,47 @@ class ChandakTextApp extends StatefulWidget {
 
 class _ChandakTextAppState extends State<ChandakTextApp> {
   late final AuthProvider _authProvider;
+  final AppLinks _appLinks = AppLinks();
+  final ValueNotifier<DeepLinkTarget?> _deepLinkNotifier = ValueNotifier(null);
+  StreamSubscription<Uri>? _linkSub;
 
   @override
   void initState() {
     super.initState();
     _authProvider = AuthProvider();
     _authProvider.bootstrap();
+    _initDeepLinks();
+  }
+
+  Future<void> _initDeepLinks() async {
+    try {
+      final initialUri = await _appLinks.getInitialLink();
+      if (initialUri != null) _handleUri(initialUri);
+    } catch (_) {}
+    _linkSub = _appLinks.uriLinkStream.listen(_handleUri, onError: (_) {});
+  }
+
+  void _handleUri(Uri uri) {
+    // Supports:
+    // - chandaktext://projects/{projectId}?card={cardId}
+    // - https://chandaktest.chandakinfotech.com/projects/{projectId}?card={cardId}
+    String? projectId;
+    if (uri.scheme == 'chandaktext' && uri.host == 'projects' && uri.pathSegments.isNotEmpty) {
+      projectId = uri.pathSegments.first;
+    } else if (uri.pathSegments.length >= 2 && uri.pathSegments[0] == 'projects') {
+      projectId = uri.pathSegments[1];
+    }
+    if (projectId == null || projectId.isEmpty) return;
+
+    final cardId = uri.queryParameters['card'];
+    _deepLinkNotifier.value = DeepLinkTarget(projectId: projectId, cardId: cardId);
+  }
+
+  @override
+  void dispose() {
+    _linkSub?.cancel();
+    _deepLinkNotifier.dispose();
+    super.dispose();
   }
 
   @override
@@ -99,7 +142,7 @@ class _ChandakTextAppState extends State<ChandakTextApp> {
               case AuthStatus.unauthenticated:
                 return const LoginScreen();
               case AuthStatus.authenticated:
-                return const ProjectsScreen();
+                return ProjectsScreen(deepLinkNotifier: _deepLinkNotifier);
             }
           },
         ),

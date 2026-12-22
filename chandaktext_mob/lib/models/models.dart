@@ -390,6 +390,7 @@ class ProjectLink {
   final String sourceId;
   final String targetType;
   final String targetId;
+  final String? label;
 
   ProjectLink({
     required this.id,
@@ -397,6 +398,7 @@ class ProjectLink {
     required this.sourceId,
     required this.targetType,
     required this.targetId,
+    this.label,
   });
 
   factory ProjectLink.fromJson(Map<String, dynamic> json) => ProjectLink(
@@ -405,6 +407,7 @@ class ProjectLink {
         sourceId: json['source_id'] as String,
         targetType: json['target_type'] as String,
         targetId: json['target_id'] as String,
+        label: json['label'] as String?,
       );
 }
 

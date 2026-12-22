@@ -27,6 +27,11 @@ class ProjectApi {
     return _paginated(response.data as Map<String, dynamic>, Project.fromJson);
   }
 
+  static Future<Project> getProject(String projectId) async {
+    final response = await _dio.get('/projects/$projectId');
+    return Project.fromJson(response.data['data'] as Map<String, dynamic>);
+  }
+
   static Future<Project> createProject(String name) async {
     final response = await _dio.post('/projects', data: {'name': name});
     return Project.fromJson(response.data['data']);
@@ -224,13 +229,19 @@ class ProjectApi {
     required String sourceId,
     required String targetType,
     required String targetId,
+    String? label,
   }) async {
     await _dio.post('/projects/$projectId/links', data: {
       'source_type': sourceType,
       'source_id': sourceId,
       'target_type': targetType,
       'target_id': targetId,
+      if (label != null) 'label': label,
     });
+  }
+
+  static Future<void> deleteLink(String linkId) async {
+    await _dio.delete('/links/$linkId');
   }
 
   // Unpaginated, same precedent as workspace-items/links above.

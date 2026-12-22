@@ -6,6 +6,7 @@ import LoginPage from '@/pages/LoginPage'
 import RegisterPage from '@/pages/RegisterPage'
 import DashboardPage from '@/pages/DashboardPage'
 import SharePage from '@/pages/SharePage'
+import PrivacyPolicyPage from '@/pages/PrivacyPolicyPage'
 import { Spinner } from '@/components/ui'
 
 // FE-002: ProjectWorkspacePage pulls in pdfjs-dist (a ~1.3MB worker plus its
@@ -20,6 +21,7 @@ function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/share/:token" element={<SharePage />} />
+      <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
