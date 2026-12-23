@@ -73,7 +73,7 @@ class _ChandakTextAppState extends State<ChandakTextApp> {
     return ChangeNotifierProvider.value(
       value: _authProvider,
       child: MaterialApp(
-        title: 'ChandakText',
+        title: 'CText',
         debugShowCheckedModeBanner: false,
         // 2026 Flagship Executive White & Warm Parchment theme
         // matching the desktop advocate brief workspace
