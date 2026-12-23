@@ -9,7 +9,9 @@ import SharePage from '@/pages/SharePage'
 import PrivacyPolicyPage from '@/pages/PrivacyPolicyPage'
 import DeleteAccountPage from '@/pages/DeleteAccountPage'
 import TermsPage from '@/pages/TermsPage'
+import HomePage from '@/pages/HomePage'
 import { Spinner } from '@/components/ui'
+import { useAuthStore } from '@/stores/auth'
 
 // FE-002: ProjectWorkspacePage pulls in pdfjs-dist (a ~1.3MB worker plus its
 // own loader code) purely for the PDF viewer. Lazy-loading it means
@@ -17,9 +19,19 @@ import { Spinner } from '@/components/ui'
 // download at all.
 const ProjectWorkspacePage = lazy(() => import('@/pages/ProjectWorkspacePage'))
 
+function RootRoute() {
+  const token = useAuthStore((s) => s.token)
+  if (!token) {
+    return <HomePage />
+  }
+  return <Navigate to="/dashboard" replace />
+}
+
 function App() {
   return (
     <Routes>
+      <Route path="/" element={<RootRoute />} />
+      <Route path="/home" element={<HomePage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/share/:token" element={<SharePage />} />
@@ -30,7 +42,7 @@ function App() {
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
-          <Route path="/" element={<DashboardPage />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
           <Route
             path="/projects/:projectId"
             element={
